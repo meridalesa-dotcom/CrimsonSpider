@@ -26,11 +26,11 @@ static class Setup {
             if(qa){using(var p=Process.Start(exe,"--smoke")){if(!p.WaitForExit(20000)||p.ExitCode!=0)return 2;}File.Delete(exe);File.Delete(remove);Directory.Delete(dir);return 0;}
             using(var run=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))run.SetValue("CrimsonSpider","\""+exe+"\"");
             using(var entry=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\CrimsonSpider")){
-                entry.SetValue("DisplayName","Crimson Spider");entry.SetValue("DisplayVersion","1.5");entry.SetValue("DisplayIcon",exe);
+                entry.SetValue("DisplayName","Crimson Spider");entry.SetValue("DisplayVersion","1.9");entry.SetValue("DisplayIcon",exe);
                 entry.SetValue("UninstallString","powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \""+remove+"\"");
             }
             Process.Start(exe);
-            if(Array.IndexOf(args,"--quiet")<0)MessageBox.Show("Приложение установлено. Нажмите Ctrl + Alt + F9, чтобы показать или скрыть паука. После входа в Windows он остаётся скрытым до активации. Выбор режима — правой кнопкой по паучку в новогодней шапке возле часов.","Crimson Spider");
+            if(Array.IndexOf(args,"--quiet")<0)MessageBox.Show("Приложение установлено. Нажмите Ctrl + Alt + F9, чтобы показать или скрыть паука. Пока паук не вызван, на экране ничего нет; после вызова в правом верхнем углу висит его паутинка. Выбор режима — правой кнопкой по паучку в новогодней шапке возле часов.","Crimson Spider");
             }return 0;
         }catch(Exception e){if(!qa)MessageBox.Show(e.Message,"Crimson Spider");return 1;}
     }

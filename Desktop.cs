@@ -48,6 +48,8 @@ sealed class Surface:Form {
     protected override CreateParams CreateParams{get{var cp=base.CreateParams;cp.ExStyle|=0x80000|0x20|0x80|0x08000000;return cp;}}
     protected override void WndProc(ref Message m){if(m.Msg==0x84){m.Result=new IntPtr(-1);return;}base.WndProc(ref m);}
     bool isFront;
+    public byte Fade=255;
+
     public bool Layer(bool front){
         if(front){isFront=Win.SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x13);return isFront;}
         if(isFront){Win.SetWindowPos(Handle,new IntPtr(-2),0,0,0,0,0x13);isFront=false;}
@@ -58,11 +60,19 @@ sealed class Surface:Form {
         Point p=bounds.Location,zero=Point.Empty;Size size=bounds.Size;
         EnsureBuffer(size);graphics.ResetTransform();graphics.PageUnit=GraphicsUnit.Pixel;
         graphics.Clear(Color.Transparent);graphics.TranslateTransform(-p.X,-p.Y);
-        art.Background(graphics,world,bounds);
-        ink.Draw(graphics,world.Spider,bounds);
-        art.Foreground(graphics,world,bounds,work,active);
+        if(world.State==Home.Out){
+            art.Background(graphics,world,bounds);
+            Den.Draw(graphics,world.DenArea,world.SagAt,world.Sag,world.Now);
+            ink.Draw(graphics,world.Spider,bounds);
+            art.Foreground(graphics,world,bounds,work,active);
+            ink.DrawFangs(graphics,world.Spider);
+        }else{
+            graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            Den.Draw(graphics,world.DenArea,world.SagAt,world.Sag,world.Now);
+            ink.Draw(graphics,world.Spider,bounds);
+        }
         graphics.Flush(System.Drawing.Drawing2D.FlushIntention.Sync);
-        var blend=new Win.Blend{alpha=255,format=1};
+        var blend=new Win.Blend{alpha=Fade,format=1};
         if(!Win.UpdateLayeredWindow(Handle,IntPtr.Zero,ref p,ref size,dc,ref zero,0,ref blend,2))throw new System.ComponentModel.Win32Exception();
     }
     protected override void Dispose(bool disposing){if(disposing)ReleaseBuffer();base.Dispose(disposing);}

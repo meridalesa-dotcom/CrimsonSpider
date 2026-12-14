@@ -110,7 +110,7 @@ sealed class Scene : ApplicationContext {
         smoke=test;quit=stop;
         world.Spider.Landed=delegate(V pos){ink.Stamp(pos,world.Now,world.Spider.Size);};
         above=!test && (!File.Exists(pref) || File.ReadAllText(pref).Trim()=="overlay");
-        pause=new ToolStripMenuItem("Показать паука",null,delegate{Toggle();});
+        pause=new ToolStripMenuItem("Выпустить паука",null,delegate{Toggle();});
         menu.Items.Add(pause);
         menu.Opening+=delegate{bagCursor.SetHidden(false);};
         var games=new ToolStripMenuItem("Режим");
@@ -134,12 +134,13 @@ sealed class Scene : ApplicationContext {
         key=new ToggleKey(Toggle,test);
         pause.ShortcutKeyDisplayString=key.Registered?"Ctrl + Alt + F9":"Сочетание занято";
         SyncMenu();tray.Visible=!test;
-        if(!key.Registered && !test)tray.ShowBalloonTip(5000,"Crimson Spider","Ctrl + Alt + F9 недоступно. Используйте «Показать паука» в меню значка.",ToolTipIcon.Info);
+        if(!key.Registered && !test)tray.ShowBalloonTip(5000,"Crimson Spider","Ctrl + Alt + F9 недоступно. Используйте «Выпустить паука» в меню значка.",ToolTipIcon.Info);
+        world.Settle(Screen.PrimaryScreen.WorkingArea);monitor=Screen.PrimaryScreen.DeviceName;
         timer.Interval=250;timer.Tick+=Frame;previous=clock.Elapsed.TotalSeconds;timer.Start();
         if(test){
             if(layers.Count!=0 || !paused || !key.Registered || world.Hunting)throw new Exception("Startup/hotkey registration");
             key.TestDispatch();if(paused)throw new Exception("Show hotkey");
-            key.TestDispatch();if(layers.Count!=0 || !paused)throw new Exception("Hide hotkey");
+            key.TestDispatch();if(!paused || world.State!=Home.Retreating)throw new Exception("Retreat hotkey");
             key.TestDispatch();
         }
     }
@@ -156,14 +157,20 @@ sealed class Scene : ApplicationContext {
         previous=clock.Elapsed.TotalSeconds;SyncMenu();
     }
     void Toggle(){
-        paused=!paused;pause.Text=paused?"Показать паука":"Скрыть паука";
-        if(paused){bagCursor.SetHidden(false);ClearLayers();ink.Clear();}
-        else{
-            Point p=Cursor.Position;var active=Screen.FromPoint(p);monitor=active.DeviceName;
+        paused=!paused;pause.Text=paused?"Выпустить паука":"Отправить в паутинку";
+        if(paused){
+            bagCursor.SetHidden(false);
+            Screen home=Array.Find(Screen.AllScreens,delegate(Screen s){return s.DeviceName==monitor;})??Screen.PrimaryScreen;
+            monitor=home.DeviceName;world.Retreat(home.WorkingArea);
+        }else{
+            Point p=Cursor.Position;var active=Screen.FromPoint(p);
+            if(monitor!=active.DeviceName)ink.Clear();
+            monitor=active.DeviceName;
             world.Resume(new V(p.X,p.Y),active.Bounds);
-            previous=clock.Elapsed.TotalSeconds;check=0;
+            previous=clock.Elapsed.TotalSeconds;
         }
-        timer.Interval=paused?250:32;
+        check=0;
+        timer.Interval=30;
     }
     void RefreshScreens(){
         screens=Screen.AllScreens;workAreas=new Rectangle[screens.Length];
@@ -179,12 +186,14 @@ sealed class Scene : ApplicationContext {
     }
     void Frame(object sender,EventArgs e){
         if(quit.WaitOne(0)){ExitThread();return;}
-        double now=clock.Elapsed.TotalSeconds,dt=now-previous;previous=now;if(paused)return;
+        double now=clock.Elapsed.TotalSeconds,dt=now-previous;previous=now;
+        if(paused){RestFrame(now,dt);if(smoke)CheckRest();return;}
         var p=Cursor.Position;var active=Screen.FromPoint(p);V cursor=new V(p.X,p.Y);
         bool crossed=monitor!=active.DeviceName;
         bool reapply=now>=check || crossed || screens==null;
         if(reapply){RefreshScreens();check=now+1.5;}
-        if(crossed){world.Arrive(cursor,active.Bounds);monitor=active.DeviceName;}
+        if(reapply && !world.Hauling && Array.IndexOf(workAreas,world.DenArea)<0)world.MoveDen(Screen.PrimaryScreen.WorkingArea);
+        if(crossed){if(!world.Hauling)world.Arrive(cursor,active.Bounds);monitor=active.DeviceName;}
         int score=world.Eaten;
         world.Tick(cursor,active.Bounds,workAreas,dt);ink.Advance(world.Spider);
         if(score!=world.Eaten)SyncMenu();
@@ -192,6 +201,7 @@ sealed class Scene : ApplicationContext {
             var screen=screens[i];Surface layer;
             bool fresh=!layers.TryGetValue(screen.DeviceName,out layer);
             if(fresh){layer=new Surface();layers.Add(screen.DeviceName,layer);}
+            layer.Fade=255;
             layer.PaintWorld(world,ink,art,screen.Bounds,workAreas[i],screen.DeviceName==monitor);
             if(fresh)layer.Show();
             if(fresh||reapply)layer.Layer(above);
@@ -205,6 +215,40 @@ sealed class Scene : ApplicationContext {
             (world.Bag.Phase==GiftPhase.Wrapping && world.Bag.PhaseAge(world.Now)>.48);
         bagCursor.SetHidden(enclosed && !menu.Visible && (above || BagCursor.OnDesktop(p)));
         if(smoke)CheckLiveFrame(p);
+    }
+    // Off duty the spider walks to its web, then both fade out and leave the screen empty.
+    void RestFrame(double now,double dt){
+        bool reapply=now>=check || screens==null;
+        if(reapply){RefreshScreens();check=now+1.5;}
+        var home=Array.Find(screens,delegate(Screen s){return s.DeviceName==monitor;});
+        if(home==null || home.WorkingArea!=world.DenArea){
+            // The home display was removed or resized: move the web with it.
+            if(home==null)home=Screen.PrimaryScreen;
+            monitor=home.DeviceName;world.Settle(home.WorkingArea);ink.Clear();
+        }
+        world.Rest(dt);ink.Advance(world.Spider);
+        double shown=world.Visibility;
+        if(shown<=0){
+            if(layers.Count>0){ClearLayers();ink.Clear();}
+            timer.Interval=250;return;
+        }
+        var other=new List<string>();
+        foreach(var name in layers.Keys)if(name!=home.DeviceName)other.Add(name);
+        foreach(var name in other){layers[name].Dispose();layers.Remove(name);}
+        Surface layer;
+        bool fresh=!layers.TryGetValue(home.DeviceName,out layer);
+        if(fresh){layer=new Surface();layers.Add(home.DeviceName,layer);}
+        layer.Fade=(byte)(255*shown);
+        layer.PaintWorld(world,ink,art,home.Bounds,home.WorkingArea,true);
+        if(fresh)layer.Show();
+        if(fresh||reapply)layer.Layer(above);
+        timer.Interval=30;
+    }
+    void CheckRest(){
+        if(drawn<18 || world.State!=Home.Resting || world.Visibility>0)return;
+        if(layers.Count!=0)throw new Exception("Something still visible while inactive");
+        if((world.Spider.Center-Den.Hub(world.DenArea)).Length>3 || world.Spider.Size>Spider.DenSize+.01)throw new Exception("Spider did not reach the web");
+        ExitThread();
     }
     void CheckLiveFrame(Point p){
         drawn++;
@@ -222,8 +266,7 @@ sealed class Scene : ApplicationContext {
         if(drawn==11){if(!bagCursor.Hidden)throw new Exception("Bag cursor not suppressed");world.Bag.Reset(new V(p.X,p.Y),world.Now);}
         if(drawn==12){if(bagCursor.Hidden)throw new Exception("Cursor not restored");foreach(var layer in layers.Values)if(Win.WindowFromPoint(p)==layer.Handle)throw new Exception("Input check");}
         if(drawn==18){
-            key.TestDispatch();if(layers.Count!=0 || !paused)throw new Exception("Overlay remained on pause");
-            ExitThread();
+            key.TestDispatch();if(!paused || world.State!=Home.Retreating)throw new Exception("Retreat to the web");
         }
     }
     void ClearLayers(){foreach(var layer in layers.Values)layer.Dispose();layers.Clear();}

@@ -125,9 +125,16 @@ sealed class WinterArt : IDisposable {
     static double Ease(double t){t=Math.Max(0,Math.Min(1,t));return t*t*(3-2*t);}
     void GatherRibbon(Graphics g,WinterWorld world){
         double progress=world.Bag.PhaseAge(world.Now)/GiftBag.WrapSeconds;
+        // Loops of silk tighten around the neck of the sack as the fangs circle it.
+        V neck=world.Bag.Knot;
+        for(int i=0;i<3;i++){
+            float w=(float)(34-i*5-10*Math.Min(1,progress)),h=w*.34f;
+            pen.Color=Color.FromArgb(215,240,240,248);pen.Width=1.3f;
+            g.DrawArc(pen,(float)neck.X-w/2,(float)neck.Y-h/2+i*3,w,h,(float)((world.Now*620+i*120)%360),250);
+        }
         for(int side=0;side<2;side++){
-            V toe=world.Spider.Toe(side==0?0:4), knot=world.Bag.Knot;
-            // Small pieces of scarlet and gold ribbon travel from the front claws to the knot.
+            V toe=world.Spider.FangTip(side==0?-1:1), knot=world.Bag.Knot;
+            // Small pieces of scarlet and gold ribbon travel from the fangs to the knot.
             for(int j=0;j<9;j++){
                 double t=progress*1.35-j*.028;
                 if(t<=0 || t>=1)continue;
